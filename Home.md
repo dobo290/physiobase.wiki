@@ -1,1 +1,26 @@
-Welcome to the physiobase wiki!
+# PhysioBase
+
+Self-hosted knowledge base and documentation tool for physiotherapy: one static
+Go binary, one SQLite file, patient data stays on your own server.
+
+- **Source code:** https://dobo290/physiobase
+- **Live demo:** https://physiobase.gpl-nas.de (admin / demo1234)
+- **Feedback:** https://feedback.gpl-nas.de/feedback
+- **Version in the repository:** 0.13.1 · Roadmap stand: 25.11.2026
+
+## Pages
+
+- [Roadmap](Roadmap) – what is done, what is planned, and what is deliberately
+  not planned. The source of truth is `ROADMAP.md` in the repository; this page
+  is generated from it by `scripts/wiki-sync.sh`.
+- [Versioning and release process](Versioning) – how version numbers are assigned
+  and how a release reaches the forge, GitHub and the running instances.
+
+## Principles
+
+- One static Go binary, one SQLite file, no cloud dependency.
+- Pages are rendered on the server; JavaScript only where it adds real value.
+- Data stays where it belongs: on your own server. Official reference data
+  (ICD-10-GM, ICF, remedy catalogue, prices) is imported from official sources and
+  kept locally, so no feature needs an internet connection at runtime.
+- German user interface today, built so that other languages can be added.
