@@ -3,7 +3,7 @@
 Self-hosted knowledge base and documentation tool for physiotherapy: one static
 Go binary, one SQLite file, patient data stays on your own server.
 
-- **Source code:** https://dobo290/physiobase
+- **Source code:** https://github.com/dobo290/physiobase (mirror: https://gitlab.com/dobo290/physiobase)
 - **Live demo:** https://physiobase.gpl-nas.de (admin / demo1234)
 - **Feedback:** https://feedback.gpl-nas.de/feedback
 - **Version in the repository:** 0.13.1 · Roadmap stand: 25.11.2026
@@ -14,7 +14,7 @@ Go binary, one SQLite file, patient data stays on your own server.
   not planned. The source of truth is `ROADMAP.md` in the repository; this page
   is generated from it by `scripts/wiki-sync.sh`.
 - [Versioning and release process](Versioning) – how version numbers are assigned
-  and how a release reaches the forge, GitHub and the running instances.
+  and how a release reaches the forge, GitHub, GitLab and the running instances.
 
 ## Principles
 
