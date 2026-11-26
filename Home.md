@@ -17,6 +17,8 @@ Go binary, one SQLite file, patient data stays on your own server.
   and how a release reaches the forge, GitHub, GitLab and the running instances.
 - [Compliance roadmap](Compliance) – data protection and medical requirements: what
   is covered, what is missing, and the legal basis per item.
+- [Hosting](Hosting) – server sizing, network, backup, hardening, and what an IT
+  provider needs to know to run an instance for a practice.
 
 ## Principles
 
