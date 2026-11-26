@@ -170,11 +170,29 @@ Guiding principles for every decision:
       accountability, useful for handovers) *(next)*
 - [ ] **Backup and restore in the UI** - back up, download and restore without a
       shell, including the status of the last backup *(mid term)*
+- [ ] **Ten-year retention for medical records** *(next)*
+      - German law requires the treatment documentation to be kept for **ten
+        years** (§ 630f Abs. 3 BGB); that is a minimum, not an expiry date, so
+        nothing is ever deleted automatically.
+      - Every patient shows "keep until TT.MM.JJJJ", derived from the last entry
+        (assessment, session, document) plus the retention period
+        (`PHYSIOBASE_RETENTION_YEARS`, default 10). The list and the patient page
+        show it, so nobody has to guess.
+      - **Deleting is blocked before that date.** An admin can override it with a
+        reason (for example a patient's erasure request under Art. 17 GDPR), and
+        the override is logged.
+      - Append-only deletion log: who deleted what, when and why. It also covers
+        the first part of the audit log.
+      - Admin page "retention expiring": patients whose period ends within the next
+        twelve months, so the practice decides deliberately (archive, delete, keep
+        longer).
+      - Export of the whole record set (database and media as one archive) for
+        handing records over or closing the practice.
+      - Clear wording in the docs: the daily backups are for recovery, the live
+        database is the archive.
 - [ ] **Opt-in encryption** - encrypted database and media (passphrase at start),
       encrypted backups, optional field-level encryption for particularly
       sensitive data *(long term)*
-- [ ] **Retention periods and deletion concept** - configurable deadlines,
-      reminders for archiving and a deletion log *(long term)*
 
 ## Platform and engineering
 
@@ -224,6 +242,29 @@ Guiding principles for every decision:
 
 ## Done
 
+- [x] ~~**Faster test runs and testable logic** - `t.Parallel()` in all web tests
+      plus `-p`/`-parallel` in the pipelines: the suite dropped from ~170 s to ~25 s.
+      `patientTests` and `questionnaireHistory` were split into pure functions
+      (`mergeTestResults`, `buildQuestionnaireHistory`, `applyResult`, `newerThan`)
+      with their own unit tests, including the date rule (a newer assessment beats a
+      single run, the same date stays with the single run) and corrupt data. A
+      `Makefile` wraps the container-based checks (`make test|check|fuzz|coverage`)
+      (0.13.3)~~
+- [x] ~~**Test suite without artificial waits** - the brute-force pauses after a failed
+      attempt and the bcrypt cost are configurable (`PHYSIOBASE_TEST_NO_DELAY`,
+      `PHYSIOBASE_BCRYPT_COST`), set by the test suite itself; production keeps the
+      real values. `make test` now runs in about 20-25 s (0.13.4)~~
+- [x] ~~**Test hardening and reproducible image** - migration test from every
+      intermediate schema version, backup/restore round trip with
+      `integrity_check`, five fuzz targets for input that comes from outside
+      (assessment JSON, questionnaire schemas, legacy import files, TOTP codes),
+      SMTP delivery against a fake server (which caught `a@b` being accepted as an
+      address), route/permission matrix for 15 routes and a 404 test for unknown
+      ids; CI now runs `-shuffle=on`, writes a coverage report as an artifact,
+      runs the fuzz targets with a short budget, sets `go mod verify`, and treats
+      `govulncheck` as blocking again; base images are pinned by digest and the
+      binary builds reproducibly (`-buildvcs=false -buildid=`, verified by two
+      identical builds) (0.13.2)~~
 - [x] ~~**Faster test search and deleting from lists** - clicking the search field
       lists every test, typing filters letter by letter, arrow keys and Enter pick
       one; entries can be deleted from the knowledge list and appointments from the
