@@ -15,6 +15,8 @@ Go binary, one SQLite file, patient data stays on your own server.
   is generated from it by `scripts/wiki-sync.sh`.
 - [Versioning and release process](Versioning) – how version numbers are assigned
   and how a release reaches the forge, GitHub, GitLab and the running instances.
+- [Compliance roadmap](Compliance) – data protection and medical requirements: what
+  is covered, what is missing, and the legal basis per item.
 
 ## Principles
 
