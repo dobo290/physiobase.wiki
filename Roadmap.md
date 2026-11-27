@@ -88,7 +88,45 @@ Guiding principles for every decision:
 
 ## Clinical documentation
 
-- [ ] **Assessment search** - full text search across assessments (diagnosis,
+- [ ] **Modular assessments: schema as data, templates from the community** *(long term)*
+      - Today the assessment form is Go code (`internal/befund/schema.go`): sections,
+        fields, tables and symbols are fixed in the binary, and form, print view and
+        comparison all derive from it. That makes the form reliable, but a practice
+        cannot change it and a second profession cannot use it.
+      - **The schema becomes data**: a declarative file (JSON, human-readable, diffable)
+        with sections, fields, tables, symbols, validation rules and print layout.
+        The built-in form is extracted into that format and shipped as the default
+        template, so nothing changes for existing practices; a new **template version
+        is pinned to every assessment**, so old findings keep rendering with the
+        schema they were filled in (same idea as the catalogue versions for ICD codes).
+      - **The assessment becomes runnable on its own**: one static executable per
+        platform (the existing Go binary with a `standalone`/`builder` mode, plus a
+        WASM build for the browser) that opens a template, records a finding offline
+        and exports JSON or PDF. Usable without PhysioBase - for a single assessment,
+        for teaching, or by a profession that does not run the full application.
+      - **Two ways to author a template**: the admin area in PhysioBase (sections and
+        fields arrange, reorder, preview, export) and the standalone builder, which
+        produces the identical file. No HTML, no code - templates are data, so a
+        template can never execute anything.
+      - **Template registry**: a table in the database plus an index repository that
+        lists installable templates. A template is a small package with a manifest
+        (id, name, version, profession, language, licence, author, minimum app
+        version) and the schema file. Install from URL, from a git repository or from
+        a file upload; list, pin, update and remove in the admin area; the practice's
+        choice of default template is per practice, optionally per patient.
+      - **Distribution paths, all three supported**: install it only into one's own
+        instance, publish it as its own repository, or publish it into the community
+        index so other practices and other professions find it. Licences are declared
+        per template (CC0, CC-BY, AGPL …) because clinical content is shared, not
+        sold.
+      - **Opens the project to other professions**: templates carry a profession and a
+        language, so occupational therapy, speech therapy, podiatry, nursing or a
+        medical practice can use the same engine with their own form - the reason this
+        replaces the "other therapy professions" wish rather than duplicating it.
+      - **Migration**: schema keys stay stable, old assessments keep their pinned
+        version, and the comparison view compares only fields that exist in both
+        versions (showing the rest as "not part of that version").
+- [ ] **Assessment search** - full text search- [ ] **Assessment search** - full text search across assessments (diagnosis,
       notes), not only across the knowledge base *(next)*
 - [ ] **Report export** - medical report / summary as a clean PDF with practice
       logo and header *(next)*
@@ -348,21 +386,15 @@ Guiding principles for every decision:
 - [ ] **Mobile client for therapists (Android/iOS)** *(long term)*
       - Scope is deliberately small: **documentation and knowledge base**. No admin
         area, no billing, no user management, no website editing.
-      - **No App Store, no Apple developer programme, no fees.** iOS is served by the
-        PWA (see "Offline-capable UI"): installable from Safari, works offline, runs
-        indefinitely, needs no signing and no account. For the scope of
-        documentation and knowledge base this is the honest answer - and it keeps
-        the licence clean, because no App Store terms apply.
-      - **Android is a real app built on Linux**: Gradle and the Android SDK in CI,
-        signed with the project's own keystore, distributed directly or through MDM.
-        Free of charge and free of gatekeepers.
-      - **iOS builds from source for people who want them**: the repository carries
-        `docs/mobile-build.md` with the exact steps (Xcode on macOS, free Apple ID,
-        dragging the app onto the device, SideStore for the weekly re-signature), so
-        a technically versed practice can build and sideload it without paying Apple.
-        Stated plainly in that document: a self-built app with a free Apple ID expires
-        after seven days, which is fine for testing and for tinkerers, not for daily
-        clinical use - that is what the PWA is for.
+      - **First step is the PWA** (see "Offline-capable UI"), not an app store
+        release: installable, works offline, one codebase, no review process. It
+        already covers "look up a test, write the session, photograph the referral"
+        on a phone or tablet.
+      - **Native shell only where it earns its keep**: camera for documents,
+        biometric unlock, local encrypted cache, later push for reminders. Then
+        Kotlin Multiplatform or Flutter over the same JSON API - one codebase for
+        both stores, AGPL-3.0 like the server (the network clause is unaffected, the
+        app ships source).
       - **Data protection on the device** is part of the feature, not a footnote:
         tokens in Keychain/Keystore instead of local storage, the offline cache
         encrypted and excluded from iCloud/Google backups, remote logout through the
@@ -371,18 +403,19 @@ Guiding principles for every decision:
         support wiping without the practice's server.
       - **Conflicts**: the same optimistic locking as the web (version counters);
         offline edits are queued and conflicts are shown, never silently overwritten.
-      - If a practice ever wants a store listing anyway, that is a decision on their
-        side, not a project goal: it needs an App-Store licence exception (see
-        `docs/compliance.md`) and a paid Apple account. The project itself ships the
-        source, the build instructions and the PWA.
+      - Costs to accept: Apple Developer Program (yearly fee, App Store review) and
+        Google Play (one-time fee); both stores require a privacy declaration and a
+        data-safety form - the compliance document gains a section for the mobile
+        client.
 - [ ] **Internationalisation** - the project must be translatable into other
       languages: externalise all UI strings and document templates (German as the
       default, English and Dutch next - the KNGF guidelines are published in
       Dutch), per-patient output language for questionnaires, and a documented
       translation workflow so the community can contribute languages *(long term)*
 - [ ] **Other therapy professions** - besides physiotherapy also occupational
-      therapy, speech therapy and further remedy professions, with separate
-      assessment schemas, test collections and handouts per profession *(long term)*
+      therapy, speech therapy, podiatry, nursing and medical practices. Solved through
+      the modular assessment templates (see "Clinical documentation"): own form,
+      test collection and handouts per profession, chosen per template. *(long term)*
 - [ ] **Multi-tenancy** - several practitioners with separate data sets in one
       instance *(long term)*
 - [ ] **Offline-capable UI (PWA)** - record assessments in the treatment room
@@ -398,6 +431,23 @@ Guiding principles for every decision:
 
 ## Done
 
+- [x] ~~**Wording in the inspection section** - the term "Haltung" is scientifically
+      contested: static alignment is a weak predictor of pain, inter-rater agreement
+      of postural judgements is moderate at best, and "posture faults" as an
+      indication are not supported (Slater et al., "Sit Up Straight: Time to
+      Re-evaluate", JOSPT 2019; Lederman, "The fall of the postural-structural-
+      biomechanical model", 2011). The field now says "Alignment" and the
+      "Subjektive Wahrnehmung (Suggestiv)" field asks for the impression from the
+      patient's report **and** from the inspection (0.13.8)~~
+- [x] ~~**Assessment form polish** - section "Assessments - Notizen" renamed to
+      "Tests/Assessments"; the header prints an age entered as "45" as "45 Jahre"
+      (date and year keep the "geb." label, one `dobLabel` helper for screen and
+      print); the printout drops table columns without values (empty "Subtyp (nur
+      nozizeptiv)" disappears, the input form and the comparison keep all columns);
+      inspection gained a field "Subjektive Wahrnehmung (Suggestiv)"; the yellow
+      flag "Niedergeschlagenheit, Angst, Stress" became "Depressive/pessimistische
+      Symptomatik" and the yellow flags gained their own "Bewertung & Vorgehen"
+      field like the red flags (0.13.7)~~
 - [x] ~~**Faster test runs and testable logic** - `t.Parallel()` in all web tests
       plus `-p`/`-parallel` in the pipelines: the suite dropped from ~170 s to ~25 s.
       `patientTests` and `questionnaireHistory` were split into pure functions
