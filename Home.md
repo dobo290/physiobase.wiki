@@ -6,7 +6,7 @@ Go binary, one SQLite file, patient data stays on your own server.
 - **Source code:** https://github.com/dobo290/physiobase (mirror: https://gitlab.com/dobo290/physiobase)
 - **Live demo:** https://physiobase.gpl-nas.de (admin / demo1234)
 - **Feedback:** https://feedback.gpl-nas.de/feedback
-- **Version in the repository:** 0.13.8 · Roadmap stand: 25.11.2026
+- **Version in the repository:** 0.15.0 · Roadmap stand: 27.11.2026
 
 ## Pages
 
