@@ -2,7 +2,7 @@
 
 # Roadmap
 
-**Last updated:** 27.11.2026
+**Last updated:** 18.12.2026
 
 **Legend:** `[x]` done · `[ ]` planned · 🚧 currently in progress ·
 *(next)* = coming in the next releases · *(mid term)* · *(long term)*
@@ -19,52 +19,95 @@ Guiding principles for every decision:
   kept locally, so no feature needs an internet connection at runtime.
 - German user interface today, built so that other languages can be added.
 
-## 🚧 In progress
+## 🚧 In progress — Clinical Data Integrity & Compliance
 
-- [ ] 🚧 **Appointment calendar: link to prescriptions** - the day and week view with
-      one column per therapist, the in-place editing (click opens the editor, drag
-      moves, dragging the lower edge changes the duration, snapping to the grid),
-      the conflict warnings with explicit confirmation, the filters (therapist,
-      location, "my column only", horizontal scrolling) and the print view are done
-      (0.15.0). Still open: a block opens the patient page, the prescription the
-      appointment belongs to, or the assessment if one exists; creating an
-      appointment from a prescription pre-fills treatment type, duration, therapist
-      and payer (licence filter for statutory patients), and the units counter of the
-      prescription updates on completion. These wait for the prescriptions feature.
-      Optimistic locking is tracked as its own item.
+- [x] ~~**Aufbewahrung und Löschschutz** – deletion before the ten-year period
+      (§ 630f Abs. 3 BGB) is blocked with a clear message; an admin can override
+      with a mandatory, logged reason (Art. 17 Abs. 3 DSGVO). The date is the last
+      documented treatment plus `PHYSIOBASE_RETENTION_YEARS`.~~
+- [x] ~~**Befundrevisionen / Änderungshistorie** – every assessment save stores the
+      previous content in an immutable revision table (migration 20) with author,
+      timestamp and an optional reason. Revisions are listed on the assessment page
+      and readable individually; `UPDATE` on them is rejected by a database trigger.
+      § 630f Abs. 2 BGB.~~
+- [x] ~~**OWASP ASVS assessment matrix** – every level 1 and 2 requirement (253) plus
+      7 selected level 3 requirements assessed against the vendored ASVS 5.0.0
+      catalogue, with a status per requirement (*Verified*, *Implemented*,
+      *Partial*, *Not met*, *Not tested*, *Not applicable*) and a code or test
+      reference. Summary in `docs/security-assurance-report.md`. ZAP reports are now
+      stored with the scanned version and commit in `$REPORT_DIR` of `tests/run-zap.sh`.
+      Result (updated for 0.30.1): 23 verified, 84 implemented, 49 partial, 10 not met, 20 not tested.~~
+- [x] ~~**Retention guard for all clinical records** – deletion is refused before the
+      ten-year period (§ 630f Abs. 3 BGB) for patients, assessments, treatment-log
+      entries, prescriptions, documents, summaries, test results and patient-bound
+      handouts. The **deadline is derived from all eight of those sources**, so a
+      record holding only one of them still gets a deadline. The check runs **inside
+      the deletion transaction**, and a failed owner lookup aborts the request
+      instead of skipping the check. Deletion and audit entry share that transaction.
+      An admin can override with a mandatory, logged reason (Art. 17 Abs. 3 DSGVO).
+      Seven isolated tests cover one record type each; scheduling data and
+      knowledge-base content stay deletable by design (0.26.8).~~
+      - *Why this took three releases:* 0.26.6 added the check but left the deadline
+        derived from four sources only, so it had nothing to compare against for the
+        other four; an external review found that and 0.26.8 fixed it.
+- [ ] **Differenzierte Benutzerrechte** *(P1)* – four roles exist since 0.30.0:
+      `admin`, therapist (`user`), `reception` and `editor` (Redaktion /
+      Praxis-Organisation), enforced server-side with a route guard. Still open:
+      a pure read-only role and access **per patient** (for example locum or
+      shared front desk). Least privilege by default, as today.
+- [x] ~~**Vollständiger Patientenexport** – `GET/POST /admin/patient/{id}/export`,
+      reachable from the admin patient list. A dialog selects the parts to include;
+      the ZIP carries master data, assessments and their revisions, treatment log,
+      appointments, prescriptions, tests, summaries, documents with the original
+      files and the audit log, plus a README. Each export is logged. Art. 15/20
+      DSGVO.~~
+- [ ] **Optimistic Locking** *(P1)* – prevent lost updates when two users edit
+      the same record concurrently (version counters on patients, assessments,
+      prescriptions and summaries; save on an outdated version is refused with a
+      clear reload/merge prompt instead of silently overwriting).
+- [x] ~~**Prescription-linked appointment follow-ups** – planning an appointment
+      from a prescription prefills treatment type, inferred duration, therapist,
+      payer, house-visit location and measures (both server-side via `?rezept=`
+      and dynamically when switching the prescription); the calendar links
+      directly to the patient record, latest assessment (hidden for `reception`)
+      and linked prescription; each selected measure on an appointment carries
+      its own unit quantity (`appointment_prescription_measures.units`) while
+      prescription capacity remains counted once per appointment; and the
+      quick-create dialog layout has been rebuilt inside a clean modal card.~~
+- [ ] **Tarifaktualisierung und GKV-Abrechnung** *(P2)* – manual admin tariff
+      updates, supplementary/private price lists, versioned copayment rules and
+      the `/abrechnung` invoice overview are implemented; still open: optional
+      scheduled update detection and full GKV electronic billing (DTA).
+- [ ] **Telematikinfrastruktur** *(parallel)* – early exploration of TI, KIM and
+      electronic prescription requirements.
 
 ## Prescriptions, billing and invoices
 
-- [ ] **Prescriptions as the folder for a course of treatment** *(next)*
-      - Every patient has at least one prescription; a patient without a
-        prescription does not exist. The first prescription is created together
-        with the patient.
-      - A prescription holds: date, diagnosis, treatment method (Behandlungsart),
-        prescribed number of appointments/units, frequency, payer, prescribing
-        doctor, validity, billed flag with date and invoice number, status and a
-        note.
-      - Appointments and treatment method are **optional**: a blank prescription
-        ("Blankorezept") allows choosing the method and the number of units per
-        appointment. The treatment method comes from the treatment types an admin
-        maintains; therapists are filtered by their licence (see "Therapists,
-        treatment types and licences").
-      - Everything that belongs to the treatment hangs off the prescription:
-        assessments, sessions, tests, documents, summaries and appointments. The
-        patient page opens the newest active prescription and keeps an "all data"
-        view across prescriptions.
-      - Follow-up prescriptions (Verlängerung / Folgeverordnung) chain under the
-        previous one (`parent_id`). The previous prescription is closed when the
-        follow-up starts, whether or not appointments are left over; **leftover
-        units are never carried over** - nothing may be billed that was not
-        provided.
-      - Unit counter ("4 of 6"), warning when the prescribed number is exceeded or
-        the prescription expires.
-      - The demo gets two example prescriptions including a follow-up.
-- [ ] **Invoices and billing** - invoice number, amount, date and payer per
-      prescription, plus an overview of open and billed prescriptions. Still open
-      whether invoices are written in PhysioBase (own numbering, PDF) or handed to
-      an external tool such as Firefly III; the billed state and the invoice
-      reference stay in PhysioBase either way *(mid term)*
+- [ ] **GKV tariff updates in the admin area** *(core delivered in 0.30.0; optional update detection open)* -
+      - **Implemented:** `/admin/tarife` lists built-in GKV catalogues and
+        admin-managed tariff versions (GKV updates, supplementary positions such
+        as house visits/reports, private price lists, BG/Bundeswehr), with
+        explicit manual import/activation, `valid_from`, source URL and SHA-256
+        checksum. Existing prescriptions, appointments and historical snapshots
+        are never rewritten; completed GKV sessions select the active tariff in
+        force on the **service delivery date**. Copayment rules (`copay_rules`)
+        are versioned separately from price lists and use the **date of the
+        first delivered treatment** for the fixed GKV prescription fee.
+      - **Still open:** optional scheduled check that notifies the admin via the
+        notification centre when an official source publishes a newer version,
+        and further professions beyond Physio/Ergo/Logo.
+- [ ] **Prescription and tariff follow-ups** *(supplementary/private rates & per-measure units delivered in 0.30.0; Blanko billing rules open)* -
+      supplementary GKV positions, private rates and per-measure appointment
+      unit quantities are implemented. **Still open:** Blankoverordnung billing
+      rules and contract conformity, and automatic invoice generation. BG
+      prescriptions remain out of scope for now.
+- [ ] **Invoices and billing** *(tracking & overview delivered in 0.30.0; PDF generation / external export open)* -
+      `/abrechnung` lists open, billed and paid prescriptions with KPI totals,
+      per-prescription invoice references (invoice number, date, payer, gross,
+      copay, status, paid date, external note) and a printable billing summary
+      (`/rezept/{id}/abrechnung/druck`). **Still open:** whether final invoices
+      are generated as numbered PDFs in PhysioBase or handed to an external tool
+      such as Firefly III *(mid term)*.
 - [ ] **Remedy positions and prices per payer** - the position and price lists are
       not the same for every payer, so each gets its own:
       | Payer | Positions | Prices |
@@ -94,78 +137,37 @@ Guiding principles for every decision:
       - The official PDF stays the authoritative document; the app keeps the
         version reference and its own short description, no re-publication of
         protected full texts.
+      - **Price lists and copayment rules** are handled by *GKV tariff updates in the
+        admin area*; this entry covers the documents around them.
 
 ## Clinical documentation
 
-- [ ] **Modular assessments: schema as data, templates from the community** *(long term)*
-      - Today the assessment form is Go code (`internal/befund/schema.go`): sections,
-        fields, tables and symbols are fixed in the binary, and form, print view and
-        comparison all derive from it. That makes the form reliable, but a practice
-        cannot change it and a second profession cannot use it.
-      - **The schema becomes data**: a declarative file (JSON, human-readable, diffable)
-        with sections, fields, tables, symbols, validation rules and print layout.
-        The built-in form is extracted into that format and shipped as the default
-        template, so nothing changes for existing practices; a new **template version
-        is pinned to every assessment**, so old findings keep rendering with the
-        schema they were filled in (same idea as the catalogue versions for ICD codes).
-      - **The assessment becomes runnable on its own**: one static executable per
-        platform (the existing Go binary with a `standalone`/`builder` mode, plus a
-        WASM build for the browser) that opens a template, records a finding offline
-        and exports JSON or PDF. Usable without PhysioBase - for a single assessment,
-        for teaching, or by a profession that does not run the full application.
-      - **Two ways to author a template**: the admin area in PhysioBase (sections and
-        fields arrange, reorder, preview, export) and the standalone builder, which
-        produces the identical file. No HTML, no code - templates are data, so a
-        template can never execute anything.
-      - **Template registry**: a table in the database plus an index repository that
-        lists installable templates. A template is a small package with a manifest
-        (id, name, version, profession, language, licence, author, minimum app
-        version) and the schema file. Install from URL, from a git repository or from
-        a file upload; list, pin, update and remove in the admin area; the practice's
-        choice of default template is per practice, optionally per patient.
-      - **Distribution paths, all three supported**: install it only into one's own
-        instance, publish it as its own repository, or publish it into the community
-        index so other practices and other professions find it. Licences are declared
-        per template (CC0, CC-BY, AGPL …) because clinical content is shared, not
+- [ ] **Remaining parts of the modular templates** *(mid term)*
+      - **Done in 0.27.0:** forms are data. `internal/form` loads and validates the
+        format `physiobase-form/1`; the admin area installs a form by uploading its
+        `manifest.json` and `schema.json` or from the folder URL of the community
+        repository, sets one form as the practice default and removes forms that no
+        assessment uses. Next to “+ Erstbefund” a searchable picker starts another
+        form, “Re-Befund” copies an assessment from the row above, and every
+        assessment records its form (`befunde.form_id`). The built-in form is seeded
+        from the binary; the demo also ships the occupational and speech therapy
+        examples. Deliberately **no version freezing** in the alpha: an update
+        replaces the stored JSON, and stored findings keep their keys.
+      - **Open:** an authoring mode in the admin area (arrange sections and fields,
+        preview, export) so a form can be built without Markdown; automatic refresh
+        from the repository index instead of one URL per form; a form per patient for
+        cases that need a different document; and version history if it ever turns
+        out to be needed.
+      - **Why it matters:** forms carry profession and language, so occupational
+        therapy, speech therapy, podiatry, nursing or a medical practice can use the
+        same engine with their own document. Licences are declared per form (CC BY-SA
+        4.0 in the community repository) because clinical content is shared, not
         sold.
-      - **Opens the project to other professions**: templates carry a profession and a
-        language, so occupational therapy, speech therapy, podiatry, nursing or a
-        medical practice can use the same engine with their own form - the reason this
-        replaces the "other therapy professions" wish rather than duplicating it.
-      - **Data model in SQLite** - three tables, no per-template tables and no
-        rewriting of patient data:
-        `befund_templates` (identity: id, name, profession, language, licence,
-        author), `befund_template_versions` (immutable rows: template_id, version,
-        schema JSON, manifest JSON, checksum, source, created_at, retired_at) and a
-        new column `befunde.template_version_id` with `ON DELETE RESTRICT`.
-        Rules that follow from it: a new or edited template is always a **new
-        version row** (nothing is overwritten); every assessment **pins the version**
-        it was filled in, so `befunde.data` stays untouched and the version only
-        decides labels, print layout and comparison; **deleting means setting
-        `retired_at`**, so it disappears from the pickers but stays resolvable for
-        old findings; and a hard delete is refused by the database itself as long as
-        a finding references that version (`RESTRICT`). A manual admin cleanup may
-        remove **unreferenced** versions only - never automatically, because of the
-        retention duties.
-      - **Default template**: one setting per practice, plus an optional
-        `patients.template_version_id` for patients who need a different form for
-        good. The community index is a git repository with a JSON catalogue and is
-        **not** part of the database: installing copies schema, checksum and source
-        URL into `befund_template_versions`, after which the instance works offline.
-        Size is negligible (50 templates x 5 versions x 20 KB ~ 5 MB next to a
-        multi-gigabyte patient database).
-      - **Migration**: schema keys stay stable, old assessments keep their pinned
-        version, and the comparison view compares only fields that exist in both
-        versions (showing the rest as "not part of that version"). Migration 12 adds
-        the two tables and the column, inserts the built-in schema as version 1 of
-        `physio-standard` and backfills every existing finding with it, so behaviour
-        does not change on upgrade.
-- [ ] **Assessment search** - full text search across assessments (diagnosis,
-      notes), not only across the knowledge base *(next)*
 - [ ] **Report export** - medical report / summary as a clean PDF with practice
       logo and header *(next)*
-- [ ] **Handout templates** - save sets of exercises as a template and apply them
-      to a patient in one click *(next)*
+- [x] ~~**Handout templates** *(delivered in 0.30.0)* – general handouts without a
+      patient binding act as reusable templates and can be applied to any patient
+      in one click from the patient page, copying exercises, dosages and notes.~~
 - [ ] **Attachments for tests and assessments** - e.g. photo of the test setup or
       a measurement report as PDF *(mid term)*
 - [ ] **Questionnaire by link** - the patient fills in a test in the browser
@@ -190,12 +192,6 @@ Guiding principles for every decision:
 
 ## Practice workflow
 
-- [ ] **Patient master data: normalise the date of birth** *(next)*
-      - The field accepts a date, a year or an age and stores it as free text, so an
-        age of "45" stays 45 forever and quietly corrupts the record over the years.
-      - Store a real date (ISO) plus the precision that was entered (day, year or age
-        with the date it was recorded), show it with `dobLabel`, and migrate existing
-        values with a one-time best-effort pass that flags what it could not parse.
 - [ ] **Merge duplicate patients** *(mid term)*
       - Imports and typos create duplicates; merging today means moving assessments,
         sessions, documents, tests and appointments by hand.
@@ -206,23 +202,16 @@ Guiding principles for every decision:
       - Deleting an assessment, test or document is final today. A trash with a
         short retention (for example 30 days) and a restore action makes mistakes
         reversible without weakening the ten-year retention rules.
-- [ ] **Knowledge base editor role** *(next)*
-      - A user who works on the knowledge base and nothing else: reads and writes
-        entries (conditions, tests, assessments, exercises, protocols, notes),
-        uploads their media, maintains sources, tags and body regions - and has **no**
-        access to patients, assessments, appointments, billing or administration.
-      - Completes the role set next to `admin`, therapist (`user`) and reception:
-        `admin` -> `therapist` -> `reception` / `editor`. Each role gets a fixed set of
-        routes, enforced server-side and listed in the route matrix test; the
-        navigation only shows what the role may open.
-      - Useful for practices that let students, guests or a colleague maintain the
-        knowledge base without exposing health data.
-- [ ] **Reception / assistant role** *(next)*
-      - Only `admin` and `user` exist. A front desk needs appointments and patient
-        master data but must not read assessments: its own role with a narrow set of
-        allowed routes, enforced server-side and covered by the route matrix test
-        (the same mechanism as the knowledge base editor role).
-- [ ] **Public website for patients** *(mid term)*
+- [x] ~~**Knowledge base & practice-organisation editor role (`editor`)** *(delivered in 0.30.0)* –
+      fourth role next to `admin`, therapist (`user`) and `reception`. Maintains the
+      knowledge base (entries, media, sources) and has scoped access under `/admin`
+      to the full patient master-data directory (`/admin/patienten`, without clinical
+      export) and live website quick-push announcements/opening hours
+      (`/admin/website/aktuelles`), while clinical records, appointments, billing
+      and all other admin areas return 404. Enforced server-side and verified in
+      `roles_test.go` and `routes_matrix_test.go` (migration 30).~~
+- [ ] **Public website for patients** *(mid term; core delivered in 0.29.0–0.30.0, remaining items below)*
+      - **Delivered in 0.29.0–0.30.0:** separate public listener with its own router/templates and no application middleware; nine pages with draft/preview/publish/withdraw; 16 Markdown content modules; Imprint and Privacy templates with placeholder and review guards; website image library with per-page hero images and banner layout; design editor with colour, typography, layout controls and safe custom CSS; live announcement quick-push banner (e.g. practice holidays, optional publish to *Aktuelles*) and live opening hours under `/admin/website/aktuelles` (accessible to `admin` and `editor`); SMTP contact form with honeypot and rate limit; opt-in statistics with admin SVG page, 30-day purge and demo seed; per-page descriptions, canonical/OG tags, `robots.txt` and `sitemap.xml`; generated privacy text.
       - One extra listener in the same binary and container
         (`PHYSIOBASE_SITE_PORT`, empty = off) serving a small, read-only site.
         In the compose file it is its own port, published through the reverse proxy
@@ -279,54 +268,39 @@ Guiding principles for every decision:
         reaches public handlers.
       - 404 for unpublished pages, soft-delete for pages, "preview" in the admin
         while a page is still a draft.
-      - Later hooks into the roadmap: the appointment request ("Patient
-        self-booking") and the questionnaire link are linked from the site instead
-        of being built into it.
-- [ ] **Therapists, treatment types and licences** *(next)*
-      - Own admin page listing every therapist with the treatment types they are
-        licensed for (matrix of therapists × treatment types).
-      - Treatment types are maintained by the admin, not hardcoded: name,
-        abbreviation (MT, PNF, Bobath, MLD …), whether a licence is required, and
-        whether it is a group therapy. Common German GKV qualifications are
-        pre-filled (see below).
-      - Optional per licence: certificate number and valid-until date, so an
-        expiring qualification is visible in time. Expired licences can still be
-        recorded but are shown as expired.
-      - **The licence requirement is a property of the payer/contract, not of the
-        therapist.** Verified against the current rules:
-        | Payer | Licence required? | Basis |
-        |---|---|---|
-        | GKV (statutory) | **yes** | GKV Rahmenvertrag § 125 SGB V; certificate positions for MT, MLD, KG-ZNS … |
-        | BG / gesetzliche Unfallversicherung | **yes** | UV-Vereinbarung: own positions 8101–8107, but the same certificate positions (MT 260 h, Bobath/Vojta/PNF 120 h for 8103). Missing qualification = no claim to payment. |
-        | Bundeswehr (Heilfürsorge) | **yes** | Truppenarzt prescription, billed at the uniform federal rates (vdek rates) to the Heilfürsorge office; vdek admission and the GKV catalogue apply, so certificate positions count. |
-        | Private patients, self-payers, Beihilfe | **no** | no Rahmenvertrag binding |
-        The admin can flip the flag per payer, because the contracts change.
-      - Booking: choosing the treatment type filters the therapist list to those
-        licensed for it (also in the prescription form when the treatment method is
-        set per appointment); an expired licence does not count. If nobody is
-        licensed, the form says so instead of silently offering everyone. Bookings
-        for payers without licence requirement keep the full list, and the
-        therapist's licences are shown as information.
-      - Existing appointments keep their therapist; nothing is rewritten in
-        hindsight.
-      - Seed list (admin can edit all of it): Manuelle Therapie (MT), Manuelle
-        Lymphdrainage (MLD), Komplexe physikalische Entstauungstherapie (KPE),
-        KG-ZNS (Bobath, PNF, Vojta), KG-ZNS Kinder / Kinder-Bobath, Atemtherapie,
-        Physio-Akupunktmassage (APM), Funktionelle Bewegungslehre (FBL),
-        Rückenschule/KGG (group), plus licence-free positions such as klassische
-        Massage, Wärme-/Kältetherapie, Elektrotherapie and Inhalation. Private
-        extras (osteopathy, craniosacral, sports physiotherapy) are added by the
-        practice itself.
-- [ ] **Recall list** - patients whose next appointment or follow-up assessment is
-      due, with a reminder function *(next)*
+      - **Still open:** custom page slugs and menu ordering, soft-delete/trash for pages, and the later links to the appointment request ("Patient self-booking") and the questionnaire instead of building them into the site.
+- [x] ~~**Therapists, treatment types and licences** *(delivered in 0.30.0–0.30.1)* –
+      `/admin/team` lists all therapists with individual profile pages (structured
+      base profession across physiotherapy, masseur & med. Bademeister,
+      occupational therapy, speech therapy or further professions; optional
+      academic title such as B.Sc./B.A./M.Sc./M.A./Dr.; master data, weekly
+      hours, annual vacation entitlement, yearly vacation/absence overview with
+      optional automatic calendar blocks, uploaded qualification certificates),
+      a GKV Anlage 7 (§ 125 Abs. 1 SGB V) certificate matrix (MT, MLD/KPE for
+      physiotherapists and masseurs/med. Bademeister, KG-Gerät, and separately
+      KG-ZNS Bobath adults/children, Vojta adults/children and PNF adults),
+      interprofessional GKV base-training services without certificate
+      requirements (Physio, Masseur, Ergo, Logo) and configurable per-payer
+      licence rules (GKV, BG, Bundeswehr vs. private, self-payer, Beihilfe).
+      Certificate selection and server-side validation enforce base-profession
+      eligibility; appointment booking filters to therapists with valid
+      non-expired licences for licence-requiring payers (warning clearly when
+      none is licensed), keeps all therapists available with licence info for
+      other payers, and never rewrites existing appointments.~~
+- [x] ~~**Recall list** *(delivered in 0.30.0)* – dedicated `/recall` view with
+      configurable follow-up interval for due assessments, open prescriptions with
+      approaching/overdue start deadlines or ≤ 2 remaining units, and – for admins –
+      expired or soon-expiring therapist certificates.~~
 - [ ] **Consents and signatures** - capture forms digitally and store them in the
       prescription *(mid term)*
 - [ ] **Appointment reminders** - e-mail reminder before the appointment, only
       with documented consent *(mid term)*
 - [ ] **Patient self-booking** - public calendar link for appointment requests,
       confirmed by the practice *(mid term)*
-- [ ] **Dashboard** - case numbers, utilisation, open prescriptions, due
-      follow-ups, no-show rate *(mid term)*
+- [ ] **Dashboard** - the day plan, KPI strip (appointments today, open
+      prescriptions, open billing total, due recalls), due follow-ups and recently
+      seen patients are there; still open are utilisation charts and no-show rate
+      *(mid term)*
 
 ## Interoperability
 
@@ -373,6 +347,19 @@ Guiding principles for every decision:
 
 ## Security, data protection and operations
 
+The software-security and privacy backlog is in [docs/compliance.md](docs/compliance.md);
+host hardening, backups and recovery are in [docs/hosting.md](docs/hosting.md).
+`SECURITY.md` is the vulnerability-reporting policy, not a feature backlog. Keep these
+as linked sources of truth rather than duplicating tasks here.
+
+- [ ] 🚧 **Löschprotokoll und Audit-Log** - the append-only `audit_log` table
+      (migration 19) records who changed or deleted what and when. The table is
+      protected by database triggers: `UPDATE` and `DELETE` are rejected, so
+      entries cannot be altered afterwards. Logged today: patient, prescription,
+      appointment, assessment and document deletions, plus prescription
+      create/update/close and assessment saves. Visible at `/admin/protokoll`.
+      Still open: per-record access logging (read events), retention rules for the
+      log itself, and logging of the remaining entity types.
 - [ ] **Compliance roadmap** *(next/mid/long, see the document)* - the data
       protection and medical items (ten-year retention, deletion and audit log,
       patient data export, privacy notice, incident process, consent management,
@@ -387,22 +374,13 @@ disaster recovery, the PostgreSQL option, upgrade guards, backup integrity, host
 and sizing) are tracked in [docs/hosting.md](docs/hosting.md). What stays here are the
 product and code-quality items.
 
-- [ ] **Paginate the patient page** *(next)*
-      - Assessments and sessions are loaded without a limit; ten years of weekly
-        treatment is hundreds of rows per page load, plus documents and tests.
-      - Page or lazy-load both lists (for example 20 at a time) and keep the print
-        view complete.
-- [ ] **Browser end-to-end tests** *(long term)*
+- [x] ~~**Browser end-to-end tests** – Playwright suite in `tests/e2e` against a
+      throw-away instance: login/navigation, the JavaScript test search in an
+      assessment, and Ctrl+S saving. Runner `tests/run-e2e.sh`.~~
+- [ ] **More browser tests** *(long term)*
       - The body chart, the test search and keyboard handling are only tested at HTTP
         level. A small Playwright (or chrome-devtools) suite for those three flows
         catches JavaScript regressions before a practice does.
-- [ ] **Concurrent editing (optimistic locking)** *(next)*
-      - Today the last save wins. With several therapists per patient (locum,
-        handover, shared front desk) that silently loses work.
-      - A version counter per patient, assessment, prescription and summary; a save
-        on an outdated version is refused with a clear "someone else changed this,
-        reload and merge" instead of overwriting.
-      - Tested with two sessions editing the same record.
 - [ ] **Guided first start** *(next)*
       - A setup wizard on the very first start instead of `.env` editing: language,
         admin account (password or passkey), practice data and logo, time zone,
@@ -469,30 +447,23 @@ product and code-quality items.
       default, English and Dutch next - the KNGF guidelines are published in
       Dutch), per-patient output language for questionnaires, and a documented
       translation workflow so the community can contribute languages *(long term)*
-- [ ] **Other therapy professions** - besides physiotherapy also occupational
-      therapy, speech therapy, podiatry, nursing and medical practices. Solved through
-      the modular assessment templates (see "Clinical documentation"): own form,
-      test collection and handouts per profession, chosen per template. *(long term)*
+- [ ] **Other therapy professions** - occupational therapy and speech therapy are
+      usable since 0.27.x through modular assessment forms and their own GKV
+      catalogues; the demo installs both. Still open: podiatry, nursing and medical
+      practices (own form, test collection and handouts per profession). *(long term)*
 - [ ] **Multi-tenancy** - several practitioners with separate data sets in one
       instance *(long term)*
-- [ ] **Installable web app (PWA, stage 1)** *(next)*
-      - `manifest.webmanifest` with name, short name, start URL, `display: standalone`,
-        theme and background colour; icons in 192 and 512 px plus `apple-touch-icon`
-        (180 px), generated from the practice logo; `theme-color` and the
-        `apple-mobile-web-app-*` meta tags in the layout.
-      - A one-line hint on the login page ("add to home screen" on iOS, install button on
-        Android) and `worker-src 'self'` in the content security policy so stage 2 can
-        register a service worker later.
-      - **No offline behaviour yet** - the app becomes installable and starts without
-        browser chrome on phone and tablet, which is the visible step. Stage 2
-        (service worker, offline capture queue, conflict handling) stays in the
-        "Offline-capable UI (PWA)" item below.
 - [ ] **Offline-capable UI (PWA)** - record assessments in the treatment room
       without a stable Wi-Fi connection and synchronise later. Stage 1 makes the app
       installable (own item), stage 2 adds the service worker, an offline queue for
       entries and the conflict handling on top. This is also the first mobile client:
       installable, no app store, and the groundwork the native app builds on (see
       "Mobile client for therapists"). *(long term)*
+- [ ] **Browser notifications** - optional per user and browser, with explicit
+      permission, delivered through the service worker without a push provider and
+      never containing patient data. The in-app notification centre and RSS feeds
+      work without it; this is the part of the original notification concept that is
+      still open *(long term)*
 - [ ] **Analytics** - anonymised statistics over your own caseload *(long term)*
 - [ ] **Import from other systems** - CSV/Excel for patient master data and
       digitisation of paper files *(long term)*
@@ -502,6 +473,101 @@ product and code-quality items.
 
 ## Done
 
+- [x] ~~**Blankoverordnung end-to-end** – the data model, the UI, diagnostic
+      measures, create/edit round trips and the HTTP flow are covered by tests;
+      appointments can be linked and completed, the prescription kind is locked
+      once appointments exist, and closing with open appointments requires
+      confirmation. A test with a linked appointment first exposed that blanko
+      prescriptions (0 prescribed units) were refused as "units exhausted"; fixed
+      in 0.27.4.~~
+- [x] ~~**Paginate the patient page** – assessments and sessions show the newest
+      20 rows, `?alle=1` reveals the rest, and the print view stays complete
+      (`patientspage_test.go`).~~
+- [x] ~~**Notification centre for every user** – a bell in the top bar with an unread
+      counter and a dropdown, for every signed-in user including reception. Notices
+      are practice announcements or collected RSS/Atom items; selecting one opens the
+      linked page and never performs an action, and the read state is per user.
+      Admins publish notices and subscribe feeds (public https only) under
+      `/admin/hinweise`; a background job refreshes the feeds every six hours and
+      fills the same list. A sidebar tab "Neuigkeiten" lists the notices grouped by
+      date with a source filter and an unread badge. The demo ships a welcome
+      notice. Released in 0.27.3 and 0.27.4.~~
+- [x] ~~**Prescriptions for several professions, plus a free prescription** – one
+      button per profession in the patient page (Physio, Ergo, Logo …), the
+      professions are chosen in the admin area and only the enabled ones appear.
+      Every prescription records its profession (migration 23) and keeps the
+      existing GKV/private rules. GKV catalogues with positions, prices and copay are
+      built in for physiotherapy (valid from 01.01.2026) and for occupational therapy
+      and speech therapy (valid from 01.07.2026); the measures are pulled from the
+      catalogue into the form. A free prescription carries measures as text without
+      fixed prices, prescription fee or GKV deadlines, and its units may stay open
+      through the blanko checkbox. Released in 0.27.2 and 0.27.3.~~
+- [x] ~~**Modular assessment forms** – forms are data: validated packages in the
+      `physiobase-form/1` format, installed from the admin area by upload or https
+      folder, one practice default and a searchable picker per assessment;
+      “Re-Befund” copies an assessment from its row. Every assessment records its
+      form (migration 22), and the demo ships the occupational and speech therapy
+      examples from the community repository. No version freezing in the alpha
+      (0.27.0).~~
+- [x] ~~**Reception / assistant role** – third role next to admin and therapist.
+      Reception uses appointments, blocked times, notes, patient master data and its
+      own account; clinical content and `/admin` answer 404, enforced server-side in
+      one guard, and the navigation only shows what the role may open. Migration 21
+      rebuilds `users` for the new CHECK constraint; covered by `roles_test.go` and
+      `m21_test.go` (0.27.0).~~
+- [x] ~~**GKV and private prescription management** - multiple prescriptions per
+      patient, prescription details and historical tariff snapshots, linked
+      appointments with multiple measures, planned/completed unit tracking and early
+      closure with a reason. Includes 51 regular GKV physiotherapy positions and
+      rates effective 01.01.2026. Released in 0.24.0 and included in 0.24.1.~~
+- [x] ~~**Security and quality hardening** - bounded repeated-appointment allocation,
+      validated internal redirect targets, and Secure preference cookies on HTTPS
+      deployments (0.24.1).~~
+- [x] ~~**Admin strong authentication (opt-in)** - setting
+      `PHYSIOBASE_ADMIN_STRONG_AUTH=1` requires a fresh TOTP/recovery code or
+      passkey confirmation before an Admin account can access the application;
+      `/konto` remains available for factor setup. The signed, HttpOnly step-up
+      cookie expires after 15 minutes; the setting is off by default (0.23.0).~~
+- [x] ~~**Patient directory usability** - the everyday patient list searches live,
+      orders patients by last edit (newest first), shows eight at a time and offers
+      previous/next controls; Admin has a separate directory containing active and
+      archived patients (0.23.0).~~
+- [x] ~~**Assessment search** - search active patients, assessment titles and text
+      values in assessment JSON from `/befunde`, with patient and assessment links (0.23.0).~~
+- [x] ~~**Note editing and therapist selection** - calendar notes can be edited;
+      the therapist selector uses checkboxes with Shift-range selection; the Admin
+      link is available to admins in the sidebar (0.22.0).~~
+- [x] ~~**Calendar and quick-create polish** - legacy generated note titles remain
+      optional, timed note cards link to their editor, and the quick-create dialog
+      reports loading/errors and handles empty lists (0.23.0).~~
+- [x] ~~**Quick create dialog** - a dialog reachable from every page ("+ Neu" in the
+      sidebar, "+ Termin" in the calendar header, right click or long press on free
+      space in the day plan) creates an appointment, a blocked time or a note without
+      leaving the page, pre-filled with the clicked date, time and therapist. Lists
+      come from `GET /api/quick` on first open; the forms post to the existing
+      endpoints, so validation and conflict checks stay in one place. Without
+      JavaScript the menu entries stay plain links to the forms on the appointments
+      page (0.21.0)~~
+- [x] ~~**All-day and multi-day calendar entries, plus free notes** - appointments and
+      blocked times can be marked as all-day with an inclusive date range ("until"
+      counts), stored as midnight of the first day plus days * 1440 minutes, so the
+      daylight saving change never shifts the range. All-day entries appear as a band
+      above the time grid (day view), as cards in the week view and in the day print,
+      and a timed appointment inside one is flagged as a conflict. New: free calendar
+      notes (no patient, no block) for reminders such as "order the prescription",
+      optionally bound to a therapist. Patient calendar feeds export all-day
+      appointments as DATE values. Migration 15 (0.20.0)~~
+- [x] ~~**Date of birth as a real date** - the field accepts a date, a year or an
+      age; the value is stored as an ISO date plus its precision (day, month, year,
+      or age derived from a birth year), shown by one `dobLabel` helper on screen and
+      in print, and unreadable legacy values keep their original text. A one-time
+      start-up pass normalises existing records. Migration 13 adds `dob_precision`
+      and `dob_raw` (0.16.0)~~
+- [x] ~~**Calendar readability** - blocks show the last name and the first initial
+      (for example "Müller H.") instead of the full name and the time; the time axis
+      is labelled every 20 minutes and hovering a block lights up its time span in
+      the left column, so a 40-minute appointment highlights two 20-minute fields
+      (0.16.0)~~
 - [x] ~~**Home page as dashboard, navigation in a collapsible sidebar** - the start
       page is a dashboard: the day plan per therapist, patients seen in the last week,
       assessments due for a follow-up, recently changed knowledge entries, a search
@@ -582,13 +648,18 @@ product and code-quality items.
 - [x] ~~**Tests on patients** - search inside the assessment, dedicated block in the
       patient overview, result and repeat run without an assessment, demo data
       (0.9.2)~~
-- [x] ~~**Custom stamp symbols** - manage symbols via `/admin/symbole` (0.9.1)~~
+- [x] ~~**Custom stamp symbols** - manage symbols via `/admin/symbole`; built-in
+      symbol labels and characters are editable without changing stable keys or the
+      appearance of existing stamps (0.9.1, built-in overrides in 0.23.0)~~
 - [x] ~~**Body chart with stamps, pain sources (P1, P2 ...), scoring questionnaires**
       (0.9.0)~~
 
 ## Deliberately not planned
 
-- [x] ~~Cloud hosting or SaaS operation by third parties~~ - rejected
+- [x] ~~Vendor-operated cloud service / SaaS~~ - rejected. A practice may self-manage
+      an instance on a provider VPS as an operations choice (see `docs/hosting.md`);
+      that is not a PhysioBase-hosted service and requires the appropriate processor
+      agreement.
 - [x] ~~Telemetry, external analytics or "phoning home"~~ - rejected
 - [x] ~~Forcing an external account or login service~~ - rejected
 - [x] ~~Proprietary, licensed test content in the repository~~ - instruments are
@@ -628,21 +699,22 @@ After 1.0.0 the same table applies with the major digit in front: features bump
 
 ## Release process
 
-1. `internal/version/version.go` bump according to the table above.
-2. Format, lint and test locally the way CI does: `gofumpt -l -extra .`,
-   `go vet ./...`, `golangci-lint run ./...`, `govulncheck ./...`,
-   `go test -race -count=1 ./...`.
-3. Commit and annotated tag `vX.Y.Z`, then `git push origin master --tags`. `origin`
-   has three push URLs (own forge, GitHub, GitLab), so one push publishes to all
-   of them; check that every remote reports success.
-4. Watch the pipeline on the forge (tidy, format, lint, vulncheck, test, build, image).
-5. CI publishes `forge.gpl-nas.de/physiobase:vX.Y.Z` and `:latest`.
-6. Create a GitHub release with the changelog: `scripts/github-release.sh vX.Y.Z`
-   (or `scripts/github-release.sh vX.Y.Z notes.md` for a longer changelog). The
-   release notes are in English and name the highlights, the details and the upgrade
-   step. Every release from 0.15.0 on gets a changelog; earlier tags have none.
-7. `scripts/wiki-sync.sh` mirrors `ROADMAP.md` into the GitHub wiki.
-8. Update both running instances from the published image – never build locally:
-   `podman-compose pull && systemctl restart physio` and the same in
-   `/nvme/container/physio-demo`. Then check `healthz` and the version on the login
-   page of both.
+1. Bump `internal/version/version.go` according to the table above; update the
+   release notes and the roadmap's Done section.
+2. Run `make check` locally. The Forge pipeline additionally runs fuzz targets and
+   scans the release image with Trivy.
+3. Commit and create the annotated tag `vX.Y.Z`. Push to the two supported remotes
+   explicitly (never use the multi-push `origin`, which also targets GitLab):
+   `git push forge-helios:physiobase master vX.Y.Z` and
+   `git push github master vX.Y.Z`.
+4. Wait for both Forge pipelines (master and tag) to finish successfully. Confirm
+   that the tag pipeline published `forge.gpl-nas.de/physiobase:vX.Y.Z` and
+   `:latest` and that the image scan completed.
+5. Create a GitHub release with the English changelog:
+   `scripts/github-release.sh vX.Y.Z [notes.md]`. Include highlights, details and
+   upgrade instructions. Every release from 0.15.0 on gets a changelog.
+6. Sync the GitHub wiki without targeting GitLab:
+   `env WIKI_URL=https://github.com/dobo290/physiobase.wiki.git scripts/wiki-sync.sh`.
+7. Deploy only the published tag. On helios use
+   the operator's deploy script; verify the version and `healthz` on
+   both Live and Demo. Never build a deployment image locally.

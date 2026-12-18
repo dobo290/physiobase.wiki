@@ -1,12 +1,13 @@
 # PhysioBase
 
-Self-hosted knowledge base and documentation tool for physiotherapy: one static
-Go binary, one SQLite file, patient data stays on your own server.
+Self-hosted knowledge base, clinical documentation and practice management tool
+for physiotherapy and other therapeutic professions: one static Go binary, one
+SQLite file, patient data stays on your own server.
 
 - **Source code:** https://github.com/dobo290/physiobase (mirror: https://gitlab.com/dobo290/physiobase)
 - **Live demo:** https://physiobase.gpl-nas.de (admin / demo1234)
 - **Feedback:** https://feedback.gpl-nas.de/feedback
-- **Version in the repository:** 0.15.0 · Roadmap stand: 27.11.2026
+- **Version in the repository:** 0.30.1 · Roadmap stand: 18.12.2026
 
 ## Pages
 

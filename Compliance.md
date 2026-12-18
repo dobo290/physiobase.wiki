@@ -2,7 +2,7 @@
 
 # Data protection and medical requirements – current state and open points
 
-**As of:** 25.11.2026 · Version 0.13.6
+**As of:** 18.12.2026 · Version 0.30.1
 
 This document collects which data protection and medical requirements apply to a
 physiotherapy practice, **what PhysioBase covers technically**, and **what is still
@@ -10,9 +10,11 @@ missing**. It is a technical checklist for the practice, its IT and an auditor �
 **not legal advice**. The legal assessment (legal basis, record of processing,
 DPIA, incident process) stays with the practice.
 
-Under the GDPR the **practice** is the controller, not the project. PhysioBase is a
-tool the practice runs itself: there is no vendor access, no telemetry and no cloud
-connection.
+Under the GDPR the **practice** is the controller, not the project. PhysioBase is
+software the practice operates: the application vendor has no access to the data,
+and the software has no telemetry or vendor cloud service. If the practice chooses
+an external hosting provider, that provider may have technical access to the host
+and must be assessed separately (including an Art. 28 agreement where applicable).
 
 ---
 
@@ -23,7 +25,7 @@ connection.
 | **Art. 5 GDPR** | Principles: purpose limitation, data minimisation, accuracy, storage limitation, integrity | Data model, deletion concept, export |
 | **Art. 6, 9 GDPR** with § 22 BDSG | Legal basis, health data as a special category | Documenting the legal basis (practice), no disclosure by the software |
 | **Art. 12–22 GDPR** | Data subject rights: access, rectification, erasure, restriction, portability | Access/export, correction, deletion guard |
-| **Art. 25 GDPR** | Data protection by design | local, no cloud, no telemetry |
+| **Art. 25 GDPR** | Data protection by design | self-managed architecture, no vendor backend or telemetry; hosting must still be assessed per deployment |
 | **Art. 28 GDPR** | Processor agreements | only relevant with external hosting/backup |
 | **Art. 30 GDPR** | Record of processing activities | template in section 5 |
 | **Art. 32 GDPR** | State of the art: confidentiality, integrity, availability, resilience | access control, backups, encryption |
@@ -43,16 +45,16 @@ connection.
 
 | Area | Implementation in PhysioBase |
 |---|---|
-| **Access control** | sign-in with password or passkey, optional TOTP as a second factor, signed session cookies verified against the database, logging out or changing the password ends all sessions |
-| **Roles** | `admin` and `user`; the admin pages under `/admin` do not exist for other users (404), they are not merely hidden |
+| **Access control** | sign-in with password (minimum 10 characters with common-password blocklist) or passkey, optional per-user TOTP, signed session cookies verified against the database, optional sliding idle session timeout (`PHYSIOBASE_IDLE_TIMEOUT`); `PHYSIOBASE_ADMIN_STRONG_AUTH=1` additionally requires recent TOTP/recovery-code or passkey confirmation for Admin accounts before application access (off by default; `/konto` remains available for setup) |
+| **Roles** | `admin`, `user` (therapist), `reception` (scheduling & patient master data) and `editor` (knowledge base, full patient directory for master data/archiving without clinical export, and website live notices/opening hours); admin routes and clinical content return 404 to roles that may not use them, rather than merely being hidden |
 | **Brute-force protection** | limited concurrent bcrypt checks, delay after a failed attempt |
-| **Transport** | runs behind an HTTPS proxy (Caddy), `Secure` cookies and HSTS when the base URL is `https://`, strict content security policy without inline scripts |
-| **Data location** | one SQLite file plus a media folder on the practice's own server, no cloud service, no telemetry, no external calls in normal operation |
+| **Transport & caching** | runs behind an HTTPS proxy (Caddy), `Secure` cookies and HSTS when the base URL is `https://`, strict content security policy without inline scripts, `Cache-Control: private, no-store` and `Pragma: no-cache` on authenticated HTML/JSON responses |
+| **Data location** | one SQLite file plus media/documents in the configured data directory; no vendor backend, telemetry or cloud API. With provider hosting, the host operator's access and contract are a separate practice responsibility |
 | **File access** | media and documents are only served to signed-in users and never cached publicly |
 | **Integrity** | foreign keys with cascades, versioned migrations, tests including migration and backup tests |
-| **Availability** | daily consistent snapshots (`VACUUM INTO`), rotating; database in WAL mode |
+| **Availability** | consistent SQLite snapshots (`VACUUM INTO`) at startup, every 24 hours and on demand via `/admin/backup` (verified with `PRAGMA integrity_check`, admin-only download, audit-logged), with configurable rotation; database in WAL mode. Off-site copies and rehearsed recovery remain operational gaps |
 | **Demo** | separate instance without real data, reset on logout; visitor statistics only with consent |
-| **Build and supply chain** | CI runs tests, linters, `govulncheck`, CodeQL, Dependabot, secret scanning, image scanning (Trivy) and builds the image reproducibly |
+| **Build and supply chain** | Forge CI runs format, vet, lint, `govulncheck`, race/shuffle tests, fuzzing, reproducible build and Trivy image scan; GitHub runs CodeQL, Dependabot and secret scanning |
 | **Deletion** | explicit delete action with confirmation; the cascade also removes assessments, sessions and documents; otherwise archiving (`archived`) keeps the data |
 
 ---
@@ -63,25 +65,110 @@ This document **is** the compliance roadmap: the items below are the open points
 each with status, priority and the roadmap marker used in `ROADMAP.md`. Nothing is
 deleted automatically – the law sets a minimum retention, not an expiry date.
 
-- [ ] **Ten-year retention for medical records** *(next)* – every patient shows
-      "keep until TT.MM.JJJJ" (last assessment, session or document plus
-      `PHYSIOBASE_RETENTION_YEARS`, default 10); deleting before that date is
-      blocked, an admin can override with a reason (Art. 17 GDPR) and the override
-      is logged. **Today:** archive flag only, deletion is possible at any time.
-      § 630f BGB.
-- [ ] **Deletion log** *(next)* – append-only record of who deleted what, when and
-      why; also covers the first part of the audit log. **Today:** nothing.
-- [ ] **Audit log** *(next)* – revision-safe record of who changed or viewed which
-      assessment. **Today:** only sign-in events in the server log. Art. 5(2), 32.
-- [ ] **Patient data export** *(next)* – one export per patient (database record,
-      assessments, documents, media) as a single file for access and portability
-      requests. **Today:** printouts per document only. Art. 15, 20.
-- [ ] **Privacy notice and incident process** *(next)* – templates in the
-      repository: information for patients (Art. 13) and a documented 72-hour
-      breach procedure (Art. 33/34). **Today:** neither exists. The patient-facing
-      privacy notice belongs on the public website as well (see the roadmap item
-      "Public website for patients").
-- [ ] **Public website duties** *(mid term, part of the website item)* – Impressum
+- [x] ~~**Ten-year retention for medical records** – implemented. Every patient
+      shows the retention date; deleting before it is blocked. An admin can
+      override with a mandatory reason, which is logged. § 630f Abs. 3 BGB.~~
+
+      **How the date is computed:** the retention period starts with the **last
+      documented treatment** – the latest date found across all eight clinical
+      sources: assessments (`befunde`), treatment log (`sessions`), appointments,
+      prescriptions, documents, summaries, test results (`test_runs`) and
+      patient-bound handouts.
+      `PHYSIOBASE_RETENTION_YEARS` sets the period (default `10`, `0` disables the
+      guard). § 630f Abs. 3 BGB: "Der Behandelnde hat die Patientenakte für die
+      Dauer von zehn Jahren nach Abschluss der Behandlung aufzubewahren, soweit
+      nicht nach anderen Vorschriften eine andere Aufbewahrungsfrist bestimmt
+      ist."
+
+      **Why the guard overrides an erasure request:** Art. 17 Abs. 3 lit. b DSGVO
+      excludes erasure when processing is necessary for compliance with a legal
+      obligation; lit. e excludes it for the establishment, exercise or defence of
+      legal claims. The documented admin override exists for the case where the
+      practice has established that no retention duty applies (for example a
+      record created in error, or a patient who was never treated).
+
+      **Limits of this implementation:** the guard covers **deletion**;
+      alterations to assessments are tracked separately by revision-safe
+      assessment storage below (§ 630f Abs. 2 BGB). Longer periods from other
+      rules – for example § 199 Abs. 2 BGB (30 years for claims based on injury
+      to body or health) or professional codes of the Länder – are not modelled
+      and must be assessed by the practice.
+- [x] ~~**Deletion log** – implemented. Append-only `audit_log` table (migration
+      19) with database triggers that reject `UPDATE` and `DELETE`, so entries
+      cannot be altered afterwards. Deletions of patients, prescriptions,
+      appointments, assessments and documents are recorded with user, timestamp and
+      a short description; readable at `/admin/protokoll`. An early deletion under
+      the retention override carries its mandatory reason into the log entry.~~
+
+      **Retention of the log itself:** entries document changes to a patient
+      record and therefore share that record's retention period. They are **not**
+      deleted automatically. Once a period has expired, purging requires a
+      documented administrative step outside the application – the triggers
+      deliberately block `DELETE` so that no routine code path can erase history.
+      This is a conservative choice; a shorter, explicitly justified period for
+      purely operational entries is not implemented.
+- [x] ~~**Audit log** – implemented for changes and reads. Recorded: prescription
+      create/update/close, assessment saves, patient record opens (one entry per
+      opened record, not per sub-page), and all deletions listed above.
+      Art. 5(2), 32.~~
+
+      **Still open:** the remaining entity types (knowledge base, handouts,
+      settings), and read logging for assessments and documents individually.
+- [x] ~~**Revision-safe assessment storage** – implemented. § 630f Abs. 2 BGB:
+      "Berichtigungen und Änderungen von Eintragungen in der Patientenakte sind nur
+      zulässig, wenn neben dem ursprünglichen Inhalt erkennbar bleibt, wann sie
+      vorgenommen worden sind. Dies ist auch für elektronisch geführte
+      Patientenakten sicherzustellen." Each save writes the previous content to
+      `befund_revisions` (migration 20) with author, timestamp and an optional
+      reason; revisions are listed on the assessment page and readable one by one.
+      A database trigger rejects `UPDATE` on revisions. No revision is written when
+      nothing changed.~~
+
+      **Still open:** prescriptions are not yet revision-tracked (relevant once
+      formal GKV electronic billing starts). Assessment revisions are included in
+      the patient data export below.
+- [x] ~~**Patient data export** – implemented. `/admin/patient/{id}/export` lets an
+      admin choose the parts (master data, assessments incl. earlier revisions,
+      treatment log, appointments, prescriptions, tests, summaries, documents with
+      the original files, audit log) and downloads them as one ZIP with a README.
+      Every export is written to the audit log. Art. 15, 20 DSGVO.~~
+
+      **Still open:** the ZIP contains raw JSON, not a human-readable PDF summary;
+      and there is no self-service export for the patient without an admin.
+
+- [x] ~~**Deletion guard covers all retention-relevant clinical data** – patients,
+      assessments, treatment-log entries, prescriptions and documents are all
+      checked against the retention date before deletion.~~ The guard is deliberate:
+      appointment, note and block deletion stay possible, because those are
+      scheduling data rather than treatment documentation, and completed
+      appointments cannot be deleted at all.
+
+- [x] ~~**Deletion and audit entry are transactional** – `DeletePatientAudited`,
+      `DeleteBefundAudited`, `DeleteSessionAudited`, `DeletePrescriptionAudited`,
+      `DeleteDocAudited` and `DeleteSummaryAudited` write the deletion and its audit
+      row in one transaction. A crash between them can no longer leave an
+      unrecorded deletion.~~
+
+- [x] ~~**Early deletion is admin-only on the server** – the override is checked
+      against the session role, not just hidden in the template.~~
+
+### Migration 18 incident (found 03.12.2026)
+
+Migration 18 rebuilt the `prescriptions` table to relax a `CHECK` constraint. SQLite
+performs an implicit `DELETE` on `DROP TABLE`, which fired the `ON DELETE CASCADE`
+on `prescription_measures` and the `ON DELETE SET NULL` on
+`appointments.prescription_id`. On the live database this **deleted one prescription
+measure**; it was restored from the 07:35 backup.
+
+Fixed by running such migrations with `PRAGMA foreign_keys=OFF` around the rebuild,
+as SQLite documents, plus a `foreign_key_check` before commit. A regression test
+(`TestMigration18KeepsDependentData`) creates a prescription with a measure and an
+appointment link, runs all migrations, and asserts that both survive.
+
+Lesson for future migrations: any table rebuild must be registered in
+`fkOffMigrations` in `internal/database/database.go`.
+- [x] ~~**Privacy notice and incident process** *(delivered in 0.30.0)* – German templates in the repository ready to be customised by the practice: patient privacy notice under Art. 13 GDPR ([docs/datenschutz-patienten.md](datenschutz-patienten.md)) and 72-hour data-breach response process and incident log template under Art. 33/34 GDPR ([docs/vorfall-prozess.md](vorfall-prozess.md)). The website privacy page is also generated directly from the website settings.~~
+- [x] ~~**Public website duties** *(implemented in 0.29.0–0.29.1)* – Impressum
       (§ 5 DDG, § 18(2) MStV), a privacy page for the website itself, no external
       fonts/CDNs, and a processing agreement with the provider that publishes the
       site. Visitor statistics are allowed only with **prior consent** (§ 25 TDDDG,
@@ -90,19 +177,19 @@ deleted automatically – the law sets a minimum retention, not an expiry date.
       30-day retention. The privacy page is generated from the same settings so the
       text cannot diverge from what the software actually does. The contact form
       carries a note that medical details do not belong there; messages are sent by
-      e-mail and not stored in the database.
+      e-mail and not stored in the database.~~
 - [ ] **Consent management** *(mid term)* – consents with purpose, date, scope and
       withdrawal (e-mail, photos, messengers, recordings). **Today:** only the
       e-mail consent flag in the patient record. Art. 6, 7, 9.
-- [ ] **Backup and restore in the UI** *(mid term)* – back up, download and restore
-      without a shell, with the status of the last run and a rehearsed restore
-      test. **Today:** daily snapshots, restore only via shell. Art. 32(1)(b), (c).
-      Availability has two parts: **on-site** (UPS, redundant PSU, RAID, hourly and
-      daily snapshots) and **off-site** (an encrypted copy that leaves the building,
-      with a documented restore). Both, plus the rehearsed restore, are tracked in
+- [ ] **Backup and restore in the UI** *(mid term; on-demand backup, integrity check and download delivered in 0.30.0, UI restore still open)* – `/admin/backup` lists existing SQLite snapshots, triggers an on-demand `VACUUM INTO` snapshot verified with `PRAGMA integrity_check`, and downloads snapshots admin-only (`private, no-store`, audit-logged). **Still open:** guided restore from the UI (currently via shell), off-site copies and rehearsed restore drills. Art. 32(1)(b), (c).
+      Availability has two parts: **on-site** (UPS, redundant PSU, RAID and consistent
+      application snapshots; currently daily plus on-demand via UI) and **off-site** (an encrypted copy that leaves the
+      building, with a documented restore). Both, plus the rehearsed restore, are tracked in
       `docs/hosting.md` (section 10, "Scale, operations and recovery").
 - [ ] **Per-patient access rights** *(mid term)* – rights per patient or case and a
-      locum mode instead of one global role. **Today:** admin and user only.
+      locum mode instead of global roles. **Today:** `admin`, therapist (`user`),
+      `reception` (scheduling & master data only) and `editor` (knowledge base,
+      patient master-data directory and website live notices), without per-patient scoping.
       Art. 32, § 203 StGB.
 - [ ] **Opt-in encryption** *(long term)* – encrypted database and media
       (passphrase at start), encrypted backups, optional field-level encryption.
@@ -147,8 +234,9 @@ The software cannot replace these:
 8. **Train staff** (confidentiality, passwords, handling printouts).
 9. **Manage credentials**: password manager for everyone (recommended: Vaultwarden,
    self-hosted), second factor on every account with access to health data, and a
-   written list of who holds which account. On staff changes: deactivate the account
-   and rotate what the person could reach.
+   written list of who holds which account. `PHYSIOBASE_ADMIN_STRONG_AUTH=1` covers
+   Admin accounts only; it does not enforce a second factor for every `user` account.
+   On staff changes: deactivate the account and rotate what the person could reach.
 10. **Organise retention**: what still exists after ten years, and where (paper,
     e-mails, calendar)?
 11. **Appoint a data protection officer** once the legal thresholds are met.

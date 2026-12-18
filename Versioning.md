@@ -34,21 +34,22 @@ After 1.0.0 the same table applies with the major digit in front: features bump
 
 ## Release process
 
-1. `internal/version/version.go` bump according to the table above.
-2. Format, lint and test locally the way CI does: `gofumpt -l -extra .`,
-   `go vet ./...`, `golangci-lint run ./...`, `govulncheck ./...`,
-   `go test -race -count=1 ./...`.
-3. Commit and annotated tag `vX.Y.Z`, then `git push origin master --tags`. `origin`
-   has three push URLs (own forge, GitHub, GitLab), so one push publishes to all
-   of them; check that every remote reports success.
-4. Watch the pipeline on the forge (tidy, format, lint, vulncheck, test, build, image).
-5. CI publishes `forge.gpl-nas.de/physiobase:vX.Y.Z` and `:latest`.
-6. Create a GitHub release with the changelog: `scripts/github-release.sh vX.Y.Z`
-   (or `scripts/github-release.sh vX.Y.Z notes.md` for a longer changelog). The
-   release notes are in English and name the highlights, the details and the upgrade
-   step. Every release from 0.15.0 on gets a changelog; earlier tags have none.
-7. `scripts/wiki-sync.sh` mirrors `ROADMAP.md` into the GitHub wiki.
-8. Update both running instances from the published image – never build locally:
-   `podman-compose pull && systemctl restart physio` and the same in
-   `/nvme/container/physio-demo`. Then check `healthz` and the version on the login
-   page of both.
+1. Bump `internal/version/version.go` according to the table above; update the
+   release notes and the roadmap's Done section.
+2. Run `make check` locally. The Forge pipeline additionally runs fuzz targets and
+   scans the release image with Trivy.
+3. Commit and create the annotated tag `vX.Y.Z`. Push to the two supported remotes
+   explicitly (never use the multi-push `origin`, which also targets GitLab):
+   `git push forge-helios:physiobase master vX.Y.Z` and
+   `git push github master vX.Y.Z`.
+4. Wait for both Forge pipelines (master and tag) to finish successfully. Confirm
+   that the tag pipeline published `forge.gpl-nas.de/physiobase:vX.Y.Z` and
+   `:latest` and that the image scan completed.
+5. Create a GitHub release with the English changelog:
+   `scripts/github-release.sh vX.Y.Z [notes.md]`. Include highlights, details and
+   upgrade instructions. Every release from 0.15.0 on gets a changelog.
+6. Sync the GitHub wiki without targeting GitLab:
+   `env WIKI_URL=https://github.com/dobo290/physiobase.wiki.git scripts/wiki-sync.sh`.
+7. Deploy only the published tag. On helios use
+   the operator's deploy script; verify the version and `healthz` on
+   both Live and Demo. Never build a deployment image locally.
