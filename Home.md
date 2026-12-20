@@ -11,6 +11,13 @@ SQLite file, patient data stays on your own server.
 
 ## Pages
 
+- [Bedienung & Features (Handbuch DE)](Bedienung-und-Features) – vollständiges
+  Nachschlagewerk für den Praxisalltag: Oberfläche, Tastaturkürzel, Rollen &
+  Zugriffsrechte, Patientenakte, Befund & Körperschema, Verordnungen &
+  Abrechnung, Kalender, Handouts, Zusammenfassungen, Wissensdatenbank, Konto &
+  Verwaltung (generiert aus `docs/bedienung.md`).
+- [Features (English overview)](Features) – concise English overview of all
+  implemented features (generated from `docs/features.md`).
 - [Roadmap](Roadmap) – what is planned and what is done. The source of truth is
   `ROADMAP.md` in the repository; this page is generated from it by
   `scripts/wiki-sync.sh`.
