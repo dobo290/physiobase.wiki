@@ -7,7 +7,7 @@ SQLite file, patient data stays on your own server.
 - **Source code:** https://github.com/dobo290/physiobase (mirror: https://gitlab.com/dobo290/physiobase)
 - **Live demo:** https://physiobase.gpl-nas.de (admin / demo1234)
 - **Feedback:** https://feedback.gpl-nas.de/feedback
-- **Version in the repository:** 0.30.1 · Roadmap stand: 18.12.2026
+- **Version in the repository:** 0.31.1 · Roadmap stand: 20.12.2026
 
 ## Pages
 
